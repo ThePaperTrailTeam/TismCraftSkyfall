@@ -44,6 +44,7 @@ MODS = [
     "paxi", "sky-void-additions",
     "odyssey-quests",  # quests: the questline is in quests.py
     "smuc",  # update checker: see VERSION_URL
+    "hailwall",  # kicks a client with another release: see release_marker()
     # 2. Progression and combat
     "bosses-of-mass-destruction", "artifacts", "simply-swords",
     "farmers-delight-refabricated", "travelersbackpack", "waystones",
@@ -111,6 +112,9 @@ VERSION_URL = ("https://raw.githubusercontent.com/ThePaperTrailTeam/"
                "TismCraftSkyfall/main/version.toml")
 
 NAME = "TC's Skyfall"
+RELEASES_URL = "https://github.com/ThePaperTrailTeam/TismCraftSkyfall/releases"
+UPDATE_MESSAGE = (f"Your {NAME} pack does not match the server. The server runs "
+                  f"release {RELEASE}. Download it from {RELEASES_URL}")
 SUMMARY = ("One block in the void. Fall down and climb up through eight "
            "layers, and feed the block to grow it.")
 
@@ -182,6 +186,35 @@ def add_mods(index):
     return added
 
 
+def release_marker():
+    """Return (mod ID, jar bytes) of an empty mod that names the release.
+
+    HailWall checks only mod IDs, so the ID holds the release. The server
+    requires this ID and kicks a client of another release."""
+    mod_id = "tcskyfall_" + RELEASE.replace(".", "_")
+    meta = {"schemaVersion": 1, "id": mod_id, "version": RELEASE,
+            "name": f"{NAME} {RELEASE}", "environment": "client",
+            "description": "Marks the release of the pack for the server check."}
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as jar:
+        jar.writestr("fabric.mod.json", json.dumps(meta, indent=2))
+    return mod_id, data.getvalue()
+
+
+def hailwall_config(mod_id):
+    """The HailWall config: block the usual cheat mods, require the marker."""
+    return json.dumps({
+        "mode": "blacklist", "enforce": True, "operatorsBypass": False,
+        "requireCompanionMod": True, "verifySignature": True,
+        "logModLists": True, "enableAccessLog": True, "accessLogRetentionDays": 5,
+        "whitelist": [],
+        "blacklist": ["meteor-client", "wurst", "baritone", "xray", "xrayultimate", "freecam"],
+        "requiredMods": [mod_id],
+        "messageMissingRequired": UPDATE_MESSAGE + ". Missing:",
+        "messageNoCompanion": UPDATE_MESSAGE + ".",
+    }, indent=2).encode()
+
+
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in ("mrpack", "server"):
         sys.exit("Usage: python3 build-pack.py <mrpack | server>")
@@ -229,6 +262,9 @@ def main():
     replaced["overrides/config/simple-modpack-update-checker.json"] = json.dumps(
         {"configVersion": 2, "localVersion": RELEASE, "identifier": VERSION_URL},
         indent=2).encode()
+    mod_id, marker = release_marker()
+    replaced[f"overrides/mods/{mod_id}.jar"] = marker
+    replaced["overrides/config/hailwall.json"] = hailwall_config(mod_id)
     # The Modrinth App and Prism Launcher use overrides/icon.png as the
     # instance icon.
     replaced["overrides/icon.png"] = (HERE / "pack-icon.png").read_bytes()
