@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/brand/banner.png" alt="TC's Skyfall, a pixel art feather that falls from a light sky into a dark sky" width="760">
+<img src="assets/brand/banner.png" alt="TC's Skyfall, a pixel art hourglass: a grass block in a bright sky at the top, and its bits that fall into a dark sky with a small island at the bottom" width="760">
 
 ### One block. Eight layers. Fall down, climb up.
 
