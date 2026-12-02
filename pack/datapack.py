@@ -14,6 +14,8 @@ import io
 import json
 import zipfile
 
+import packbuild
+
 NS = "skyfall"
 PACK_FORMAT = 48  # Minecraft 1.21.1
 X, Y, Z = BLOCK = (0, 100, 0)
@@ -101,6 +103,65 @@ ERAS = [
 ]
 
 
+# The layers, from the top down. The island (the Overworld) is level 0.
+# Each layer is a dimension with floating islands: the vanilla
+# "floating_islands" terrain with its own blocks, biome and island size.
+# (id, title, level, dimension type, biome, stone, top, filler, fluid, xz_factor)
+LAYERS = [
+    ("expanse", "The Expanse", 4, "void", "end_highlands",
+     "end_stone", "end_stone", "end_stone", None, 110),
+    ("stormreach", "Stormreach", 3, "sky", "windswept_hills",
+     "andesite", "grass_block", "dirt", None, 65),
+    ("cloudsea", "Cloudsea", 2, "sky", "snowy_plains",
+     "calcite", "snow_block", "snow_block", None, 120),
+    ("canopy", "Canopy", 1, "sky", "jungle",
+     "stone", "grass_block", "dirt", None, 80),
+    ("hollows", "The Hollows", -1, "deep", "lush_caves",
+     "stone", "moss_block", "dirt", None, 70),
+    ("sunken", "Sunken Reach", -2, "sky", "warm_ocean",
+     "stone", "sand", "sandstone", "water", 100),
+    ("ashfall", "Ashfall", -3, "ash", "crimson_forest",
+     "netherrack", "crimson_nylium", "netherrack", None, 90),
+    ("abyss", "The Abyss", -4, "deep", "deep_dark",
+     "deepslate", "sculk", "deepslate", None, 60),
+]
+ISLAND = ("island", "The Island", 0)
+# The water of a layer with a fluid fills each air block below this level.
+SEA_LEVEL = 64
+
+# The heights of a layer dimension. A player who goes below FLOOR falls
+# into the layer below. A player who climbs above the top of the layer
+# goes into the layer above.
+LAYER_HEIGHT = 320
+FLOOR = -8
+LAYER_TOP = 280
+ISLAND_TOP = 220
+PAD_Y = 150  # the landing pad of each layer is at (0, PAD_Y, 0)
+
+DIMENSION_TYPES = {
+    "sky": {"has_skylight": True, "effects": "minecraft:overworld", "ultrawarm": False,
+            "piglin_safe": False, "bed_works": True, "ambient_light": 0.0},
+    "deep": {"has_skylight": False, "effects": "minecraft:overworld", "ultrawarm": False,
+             "piglin_safe": False, "bed_works": True, "ambient_light": 0.05},
+    "ash": {"has_skylight": False, "effects": "minecraft:the_nether", "ultrawarm": True,
+            "piglin_safe": True, "bed_works": False, "ambient_light": 0.1,
+            "infiniburn": "#minecraft:infiniburn_nether"},
+    "void": {"has_skylight": False, "effects": "minecraft:the_end", "ultrawarm": False,
+             "piglin_safe": False, "bed_works": True, "ambient_light": 0.0,
+             "fixed_time": 6000, "infiniburn": "#minecraft:infiniburn_end"},
+}
+
+
+def chain():
+    """All the levels from the bottom up: (id, title, level)."""
+    levels = [layer[:3] for layer in LAYERS] + [ISLAND]
+    return sorted(levels, key=lambda layer: layer[2])
+
+
+def dimension(layer_id):
+    return "minecraft:overworld" if layer_id == "island" else f"{NS}:{layer_id}"
+
+
 def j(data):
     return (json.dumps(data, indent=2) + "\n").encode()
 
@@ -173,8 +234,150 @@ def add_block(pack):
         f"run function {NS}:era/first_layer",
     ])
     pack.function("era/first_layer", [
-        'tellraw @a {"text":"The block cracks. The Hollows open below the island.","color":"gold"}',
+        'tellraw @a {"text":"The block cracks.","color":"gold"}',
+        f"function {NS}:layer/open/hollows",
     ])
+
+
+def block(name):
+    return {"Name": f"minecraft:{name}"}
+
+
+def add_layers(pack):
+    """Add a dimension for each layer."""
+    vanilla = json.loads(packbuild.vanilla_data(
+        "data/minecraft/worldgen/noise_settings/floating_islands.json"))
+    base_noise = json.loads(packbuild.vanilla_data(
+        "data/minecraft/worldgen/density_function/end/base_3d_noise.json"))
+    for name, kind in DIMENSION_TYPES.items():
+        pack.add(f"data/{NS}/dimension_type/{name}.json", {
+            "min_y": 0, "height": LAYER_HEIGHT, "logical_height": LAYER_HEIGHT,
+            "coordinate_scale": 1.0, "natural": True, "has_ceiling": False,
+            "has_raids": True, "respawn_anchor_works": False,
+            "infiniburn": "#minecraft:infiniburn_overworld",
+            "monster_spawn_light_level": {"type": "minecraft:uniform",
+                                          "min_inclusive": 0, "max_inclusive": 7},
+            "monster_spawn_block_light_limit": 0,
+            **kind})
+    for (layer_id, _, _, kind, biome, stone, top, filler, fluid, xz_factor) in LAYERS:
+        settings = json.loads(json.dumps(vanilla))
+        settings["default_block"] = block(stone)
+        settings["default_fluid"] = block(fluid or "air")
+        settings["sea_level"] = SEA_LEVEL if fluid else -64
+        settings["surface_rule"] = {"type": "minecraft:sequence", "sequence": [
+            {"type": "minecraft:condition",
+             "if_true": {"type": "minecraft:stone_depth", "offset": 0, "add_surface_depth": False,
+                         "secondary_depth_range": 0, "surface_type": "floor"},
+             "then_run": {"type": "minecraft:block", "result_state": block(top)}},
+            {"type": "minecraft:condition",
+             "if_true": {"type": "minecraft:stone_depth", "offset": 0, "add_surface_depth": True,
+                         "secondary_depth_range": 0, "surface_type": "floor"},
+             "then_run": {"type": "minecraft:block", "result_state": block(filler)}},
+        ]}
+        # Each layer has its own size of islands: the base noise of the
+        # terrain has its own xz_factor.
+        noise = dict(base_noise, xz_factor=float(xz_factor))
+        router = json.dumps(settings["noise_router"])
+        if '"minecraft:end/base_3d_noise"' not in router:
+            raise SystemExit("floating_islands no longer uses end/base_3d_noise")
+        settings["noise_router"] = json.loads(
+            router.replace('"minecraft:end/base_3d_noise"', json.dumps(noise)))
+        pack.add(f"data/{NS}/worldgen/noise_settings/{layer_id}.json", settings)
+        pack.add(f"data/{NS}/dimension/{layer_id}.json", {
+            "type": f"{NS}:{kind}",
+            "generator": {"type": "minecraft:noise", "settings": f"{NS}:{layer_id}",
+                          "biome_source": {"type": "minecraft:fixed",
+                                           "biome": f"minecraft:{biome}"}}})
+
+
+def add_moves(pack):
+    """Move the players between the layers when they fall or climb.
+
+    A player who falls out of the bottom of a layer comes into the top of
+    the layer below, at the same x and z, with Slow Falling. A player who
+    climbs past the top comes onto the landing pad of the layer above. The
+    island is the exception: a player who comes into it lands on the block.
+    A closed layer sends the player back.
+    """
+    levels = chain()
+    lines = ["execute store result score @s sf_y run data get entity @s Pos[1]"]
+    for layer_id, title, level in levels:
+        lines.append(f"execute if dimension {dimension(layer_id)} "
+                     f"run return run function {NS}:move/at/{layer_id}")
+    # The Nether is empty. A player who falls out of it goes to the block.
+    lines.append(f"execute if dimension minecraft:the_nether if score @s sf_y matches ..{FLOOR} "
+                 f"run function {NS}:move/home")
+    pack.function("move/check", lines)
+    pack.function("move/home", [f"execute in minecraft:overworld run tp @s {TOP}",
+                                "effect give @s minecraft:slow_falling 5 0 true"])
+
+    for i, (layer_id, title, level) in enumerate(levels):
+        top = ISLAND_TOP if layer_id == "island" else LAYER_TOP
+        pack.function(f"move/at/{layer_id}", [
+            f"execute if score @s sf_y matches ..{FLOOR} run return run function {NS}:move/down/{layer_id}",
+            f"execute if score @s sf_y matches {top}.. run return run function {NS}:move/up/{layer_id}",
+        ])
+        here = (f"execute in minecraft:overworld run tp @s {TOP}" if layer_id == "island"
+                else f"execute in {dimension(layer_id)} run tp @s 0.5 {PAD_Y + 1} 0.5")
+        closed = 'title @s actionbar {"text":"That layer is closed. Feed the block to open it.","color":"red"}'
+        # Down
+        if i == 0:
+            pack.function(f"move/down/{layer_id}", [
+                here, "effect give @s minecraft:slow_falling 5 0 true",
+                'title @s actionbar {"text":"Nothing is below the Abyss.","color":"red"}'])
+        else:
+            below = levels[i - 1][0]
+            pack.function(f"move/down/{layer_id}", [
+                f"execute if score #open_{below} sf matches 1 run return run function {NS}:move/enter/{below}/from_above",
+                here, "effect give @s minecraft:slow_falling 5 0 true", closed])
+        # Up
+        if i == len(levels) - 1:
+            pack.function(f"move/up/{layer_id}", [
+                'title @s actionbar {"text":"Nothing is above the Expanse.","color":"red"}'])
+        else:
+            above = levels[i + 1][0]
+            pack.function(f"move/up/{layer_id}", [
+                f"execute if score #open_{above} sf matches 1 run return run function {NS}:move/enter/{above}/from_below",
+                f"tp @s ~ {top - 16} ~", "effect give @s minecraft:slow_falling 5 0 true", closed])
+        # Come into this layer
+        name = f'title @s actionbar {{"text":"{title}","color":"gold"}}'
+        if layer_id == "island":
+            for side in ("from_above", "from_below"):
+                pack.function(f"move/enter/island/{side}", [
+                    f"execute in minecraft:overworld run tp @s {TOP}",
+                    "effect give @s minecraft:slow_falling 5 0 true", name])
+        else:
+            pack.function(f"move/enter/{layer_id}/from_above", [
+                f"execute in {dimension(layer_id)} run tp @s ~ {LAYER_TOP - 12} ~",
+                "effect give @s minecraft:slow_falling 20 0 true", name])
+            pack.function(f"move/enter/{layer_id}/from_below", [
+                f"execute in {dimension(layer_id)} run tp @s 0.5 {PAD_Y + 1} 0.5",
+                "effect give @s minecraft:slow_falling 5 0 true", name])
+
+
+def add_openings(pack):
+    """Add layer/open/<id>: open a layer and build its landing pad."""
+    for layer_id, title, level, *_ in LAYERS:
+        where = dimension(layer_id)
+        pack.function(f"layer/open/{layer_id}", [
+            f"scoreboard players set #open_{layer_id} sf 1",
+            f"execute in {where} run forceload add 0 0",
+            f"function {NS}:layer/build/{layer_id}",
+            f'tellraw @a {{"text":"{title} is open.","color":"gold"}}',
+        ])
+        # The chunk loads after the forceload, so the function tries
+        # again until it is loaded.
+        p = PAD_Y
+        pack.function(f"layer/build/{layer_id}", [
+            f"execute in {where} unless loaded 0 {p} 0 "
+            f"run return run schedule function {NS}:layer/build/{layer_id} 10t",
+            f"execute in {where} run fill -3 {p} -3 3 {p} 3 minecraft:polished_andesite",
+            f"execute in {where} run fill -3 {p + 1} -3 3 {p + 5} 3 minecraft:air",
+            f"execute in {where} run setblock 0 {p} 0 minecraft:lodestone",
+            *[f"execute in {where} run setblock {dx} {p + 1} {dz} minecraft:lantern"
+              for dx in (-3, 3) for dz in (-3, 3)],
+            f"execute in {where} run forceload remove 0 0",
+        ])
 
 
 def add_core(pack):
@@ -185,6 +388,7 @@ def add_core(pack):
     pack.add("data/minecraft/tags/function/tick.json", {"values": [f"{NS}:tick"]})
     pack.function("load", [
         "scoreboard objectives add sf dummy",
+        "scoreboard objectives add sf_y dummy",
         f"execute in minecraft:overworld run setworldspawn {SPAWN}",
         "gamerule spawnRadius 0",
         f"execute in minecraft:overworld run forceload add {X} {Z}",
@@ -202,6 +406,7 @@ def add_core(pack):
     pack.function("tick", [
         f"execute in minecraft:overworld if loaded {X} {Y} {Z} "
         f"if block {X} {Y} {Z} minecraft:air run function {NS}:block/grow",
+        f"execute as @a[gamemode=!spectator] at @s run function {NS}:move/check",
     ])
 
 
@@ -210,6 +415,9 @@ def build():
     add_core(pack)
     add_world(pack)
     add_block(pack)
+    add_layers(pack)
+    add_moves(pack)
+    add_openings(pack)
     return pack.files
 
 
