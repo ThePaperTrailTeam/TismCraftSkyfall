@@ -22,6 +22,7 @@ HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import datapack  # noqa: E402
 import packbuild  # noqa: E402
+import quests  # noqa: E402
 
 # Change RELEASE for each change to the pack that players must download.
 # Add 0.1 for new content, and 1 for a new world or a large change.
@@ -212,6 +213,8 @@ def main():
             replaced[f"overrides/config/{p.relative_to(configs).as_posix()}"] = p.read_bytes()
     # Paxi loads the data packs in config/paxi/datapacks/ in each world.
     replaced["overrides/config/paxi/datapacks/skyfall.zip"] = datapack.zip_bytes()
+    for path, data in quests.quest_files().items():
+        replaced[f"overrides/config/heracles/{path}"] = data
     output = packbuild.DIST / f"{version}.mrpack"
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as zipped:
         zipped.writestr("modrinth.index.json", json.dumps(index, indent=2))
