@@ -141,6 +141,7 @@ pack.
 | Sky Void Additions | Makes all vanilla items obtainable without terrain |
 | Odyssey Quests | The quest book with the questline |
 | Simple Modpack Update Checker | Tells you on the title screen when a new release is out |
+| HailWall | The server kicks a client with another release of the pack, or with a cheat mod |
 
 ### Optimization
 
@@ -249,6 +250,13 @@ The pack has Simple Modpack Update Checker. The title screen tells a
 player to update when `version.toml` in this repository is not the
 release of the pack. The build stops if `version.toml` and `RELEASE` in
 `pack/build-pack.py` do not agree. Change them in the same commit.
+
+HailWall checks the mods of each player who joins. The pack has an empty
+mod with the ID `tcskyfall_<release>` (for example `tcskyfall_1_2`). The
+server requires this ID, so a player with another release cannot join. The
+kick message tells the player to download the release of the server.
+`config/hailwall.json` comes from the pack, so install the same release on
+the server.
 
 ## Build
 
