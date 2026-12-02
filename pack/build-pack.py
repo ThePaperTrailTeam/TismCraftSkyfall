@@ -26,7 +26,7 @@ import quests  # noqa: E402
 
 # Change RELEASE for each change to the pack that players must download.
 # Add 0.1 for new content, and 1 for a new world or a large change.
-RELEASE = "1.1"
+RELEASE = "1.2"
 
 GAME_VERSION = "1.21.1"
 # Some mods need Fabric Loader 0.20.1 or later. Fabulously Optimized 6.5.0
