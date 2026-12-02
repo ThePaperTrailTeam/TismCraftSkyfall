@@ -216,6 +216,9 @@ def test(server):
     print("The Expanse boss")
     vx, vy, vz = datapack.vault_position("expanse")
     run(server, "kill @e[tag=sf_boss]", 3)
+    passed(server, f"the boss counts as dead after {datapack.BOSS_GONE} checks",
+           "if score #boss sf matches 2", tries=10)
+    # The pack unloads the chunk of the vault after it puts the key there.
     keep_loaded(server, "expanse", vx, vz)
     passed(server, "the Void Star comes when the boss dies",
            f"in skyfall:expanse if block {vx} {vy + 1} {vz} minecraft:chest", tries=10)
