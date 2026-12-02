@@ -138,6 +138,61 @@ LAYER_TOP = 280
 ISLAND_TOP = 220
 PAD_Y = 150  # the landing pad of each layer is at (0, PAD_Y, 0)
 
+# The order in which the layers open. Era 1 opens the first layer after
+# FIRST_BREAKS breaks. The key of the layer of era N starts era N + 1.
+OPEN_ORDER = ["hollows", "canopy", "sunken", "cloudsea", "ashfall", "stormreach",
+              "abyss", "expanse"]
+
+# The keys: (item, name). A key is a vanilla item with the custom data
+# {skyfall_key: "<layer>"}, so a normal item of the same kind is not a key.
+KEYS = {
+    "hollows": ("raw_gold", "Deep Ore"),
+    "canopy": ("stick", "Heartwood"),
+    "sunken": ("heart_of_the_sea", "Tide Pearl"),
+    "cloudsea": ("feather", "Updraft Feather"),
+    "ashfall": ("magma_cream", "Ember Heart"),
+    "stormreach": ("breeze_rod", "Storm Core"),
+    "abyss": ("echo_shard", "Echo of the Abyss"),
+    "expanse": ("nether_star", "Void Star"),
+}
+
+# The vault of each layer holds its key. It is VAULT_DISTANCE blocks from
+# the landing pad, at VAULT_Y, and a pillar of light marks it.
+# (floor block, guard mob or None, bonus loot table)
+VAULT_DISTANCE = 240
+VAULT_Y = 120
+VAULTS = {
+    "hollows": ("mossy_cobblestone", "cave_spider", "chests/abandoned_mineshaft"),
+    "canopy": ("mossy_stone_bricks", "skeleton", "chests/jungle_temple"),
+    "sunken": ("prismarine_bricks", "drowned", "chests/shipwreck_treasure"),
+    "cloudsea": ("packed_ice", "stray", "chests/igloo_chest"),
+    "ashfall": ("nether_bricks", "blaze", "chests/bastion_treasure"),
+    "stormreach": ("polished_tuff", "breeze", "chests/trial_chambers/reward_ominous"),
+    # Sculk shriekers guard the Abyss vault. They call the Warden.
+    "abyss": ("polished_deepslate", None, "chests/ancient_city"),
+    # The Obsidilith guards the Expanse vault. The key comes when it dies.
+    "expanse": ("purpur_block", None, "chests/end_city_treasure"),
+}
+BOSS = "bosses_of_mass_destruction:obsidilith"
+
+# The helper blocks. Each era from 2 adds one next to the block.
+# (era, x, z, kind, blocks). A "regrow" helper grows again like the block.
+# A "refill" helper is a cauldron that fills again while it is at its place.
+HELPERS = [
+    (2, 3, 0, "regrow", ["oak_log", "birch_log", "spruce_log", "jungle_log",
+                         "dark_oak_log", "acacia_log", "cherry_log", "mangrove_log"]),
+    (3, -3, 0, "refill", ["water_cauldron[level=3]"]),
+    (4, 0, 3, "regrow", ["sand", "red_sand", "gravel", "clay", "dirt", "mud"]),
+    (5, 0, -3, "refill", ["lava_cauldron"]),
+    (6, 3, 3, "regrow", ["coal_ore", "iron_ore", "copper_ore", "gold_ore", "redstone_ore",
+                         "lapis_ore", "diamond_ore", "emerald_ore"]),
+    (7, -3, -3, "regrow", ["netherrack", "soul_sand", "glowstone", "nether_quartz_ore",
+                           "blackstone", "magma_block"]),
+    (8, 3, -3, "regrow", ["end_stone", "obsidian", "purpur_block", "crying_obsidian"]),
+    (9, -3, 3, "regrow", ["diamond_ore", "ancient_debris", "emerald_ore", "amethyst_block",
+                          "gold_block"]),
+]
+
 DIMENSION_TYPES = {
     "sky": {"has_skylight": True, "effects": "minecraft:overworld", "ultrawarm": False,
             "piglin_safe": False, "bed_works": True, "ambient_light": 0.0},
@@ -195,6 +250,16 @@ def chooser(weighted, line):
                      f"run return run {line(value)}")
         low += weight
     return lines
+
+
+def check_loot_tables():
+    """Stop the build if a loot table is not in vanilla Minecraft."""
+    tables = {t for era in ERAS for t in era["loot"]} | {v[2] for v in VAULTS.values()}
+    for table in sorted(tables):
+        try:
+            packbuild.vanilla_data(f"data/minecraft/loot_table/{table}.json")
+        except KeyError:
+            raise SystemExit(f"The loot table minecraft:{table} does not exist")
 
 
 def add_world(pack):
@@ -328,6 +393,7 @@ def add_moves(pack):
         else:
             below = levels[i - 1][0]
             pack.function(f"move/down/{layer_id}", [
+                f"function {NS}:move/enter/island/from_above"] if below == "island" else [
                 f"execute if score #open_{below} sf matches 1 run return run function {NS}:move/enter/{below}/from_above",
                 here, "effect give @s minecraft:slow_falling 5 0 true", closed])
         # Up
@@ -336,7 +402,9 @@ def add_moves(pack):
                 'title @s actionbar {"text":"Nothing is above the Expanse.","color":"red"}'])
         else:
             above = levels[i + 1][0]
+            # The island is always open.
             pack.function(f"move/up/{layer_id}", [
+                f"function {NS}:move/enter/island/from_below"] if above == "island" else [
                 f"execute if score #open_{above} sf matches 1 run return run function {NS}:move/enter/{above}/from_below",
                 f"tp @s ~ {top - 16} ~", "effect give @s minecraft:slow_falling 5 0 true", closed])
         # Come into this layer
@@ -363,6 +431,7 @@ def add_openings(pack):
             f"scoreboard players set #open_{layer_id} sf 1",
             f"execute in {where} run forceload add 0 0",
             f"function {NS}:layer/build/{layer_id}",
+            f"function {NS}:vault/start/{layer_id}",
             f'tellraw @a {{"text":"{title} is open.","color":"gold"}}',
         ])
         # The chunk loads after the forceload, so the function tries
@@ -380,6 +449,172 @@ def add_openings(pack):
         ])
 
 
+def vault_position(layer_id):
+    dx, dz = [(1, 0), (0, 1), (-1, 0), (0, -1)][OPEN_ORDER.index(layer_id) % 4]
+    return dx * VAULT_DISTANCE, VAULT_Y, dz * VAULT_DISTANCE
+
+
+def key_item(layer_id):
+    item, name = KEYS[layer_id]
+    return (f"minecraft:{item}[custom_name='{{\"text\":\"{name}\",\"color\":\"gold\",\"italic\":false}}',"
+            f"lore=['{{\"text\":\"Feed it to the block.\",\"color\":\"gray\"}}'],"
+            f"custom_data={{skyfall_key:\"{layer_id}\"}},enchantment_glint_override=true]")
+
+
+def title_of(layer_id):
+    return next(layer[1] for layer in LAYERS if layer[0] == layer_id)
+
+
+def add_vaults(pack):
+    """Add vault/build/<id>: build the vault of a layer, with its key."""
+    for layer_id in OPEN_ORDER:
+        where = dimension(layer_id)
+        vx, vy, vz = vault_position(layer_id)
+        floor, guard, bonus = VAULTS[layer_id]
+        run = f"execute in {where} run"
+        lines = [
+            f"execute in {where} unless loaded {vx} {vy} {vz} "
+            f"run return run schedule function {NS}:vault/build/{layer_id} 10t",
+            f"{run} fill {vx - 4} {vy} {vz - 4} {vx + 4} {vy} {vz + 4} minecraft:{floor}",
+            f"{run} fill {vx - 4} {vy + 1} {vz - 4} {vx + 4} {vy + 6} {vz + 4} minecraft:air",
+            f"{run} fill {vx} {vy + 1} {vz - 4} {vx} {vy + 60} {vz - 4} minecraft:sea_lantern",
+            f'{run} setblock {vx + 1} {vy + 1} {vz} minecraft:barrel[facing=up]{{LootTable:"minecraft:{bonus}"}}',
+        ]
+        if layer_id == "expanse":
+            lines += [
+                f"{run} summon {BOSS} {vx + 0.5} {vy + 1} {vz + 2.5} "
+                '{Tags:["sf_boss"],PersistenceRequired:1b}',
+                "scoreboard players set #boss sf 1",
+            ]
+        else:
+            lines += [f"{run} setblock {vx} {vy + 1} {vz} minecraft:chest",
+                      f"{run} item replace block {vx} {vy + 1} {vz} container.13 with {key_item(layer_id)}"]
+        corners = [(vx + a, vz + b) for a in (-3, 3) for b in (-3, 3)]
+        if guard:
+            lines += [f"{run} setblock {x} {vy + 1} {z} minecraft:spawner"
+                      f'{{SpawnData:{{entity:{{id:"minecraft:{guard}"}}}},RequiredPlayerRange:16s}}'
+                      for x, z in corners]
+        elif layer_id == "abyss":
+            lines += [f"{run} setblock {x} {vy + 1} {z} minecraft:sculk_shrieker[can_summon=true]"
+                      for x, z in corners]
+        if layer_id != "expanse":
+            lines.append(f"execute in {where} run forceload remove {vx} {vz}")
+        how = ("The Obsidilith guards it." if layer_id == "expanse"
+               else "Look for the pillar of light.")
+        lines.append(f'tellraw @a {{"text":"The key of {title_of(layer_id)} is in a vault at '
+                     f'x {vx}, y {vy}, z {vz}. {how}","color":"yellow"}}')
+        pack.function(f"vault/build/{layer_id}", lines)
+        pack.function(f"vault/start/{layer_id}", [
+            f"execute in {where} run forceload add {vx} {vz}",
+            f"function {NS}:vault/build/{layer_id}",
+        ])
+    vx, vy, vz = vault_position("expanse")
+    pack.function("vault/boss_check", [
+        f"execute in {dimension('expanse')} if loaded {vx} {vy} {vz} positioned {vx} {vy} {vz} "
+        f"unless entity @e[tag=sf_boss,distance=..256] run function {NS}:vault/boss_dead",
+    ])
+    pack.function("vault/boss_dead", [
+        "scoreboard players set #boss sf 2",
+        f"execute in {dimension('expanse')} run setblock {vx} {vy + 1} {vz} minecraft:chest",
+        f"execute in {dimension('expanse')} run item replace block {vx} {vy + 1} {vz} "
+        f"container.13 with {key_item('expanse')}",
+        'tellraw @a {"text":"The Obsidilith is dead. The Void Star is in the vault.","color":"gold"}',
+        f"execute in {dimension('expanse')} run forceload remove {vx} {vz}",
+    ])
+
+
+def add_eras(pack):
+    """Feed the block with keys, and start the next era."""
+    check = []
+    for era, layer_id in enumerate(OPEN_ORDER, 1):
+        check.append(f"execute if score #era sf matches {era} if items entity @s contents "
+                     f'*[minecraft:custom_data~{{skyfall_key:"{layer_id}"}}] '
+                     f"run return run function {NS}:era/feed")
+    pack.function("era/check", check)
+    pack.function("era/feed", [
+        "kill @s",
+        "scoreboard players add #era sf 1",
+        *[f"execute if score #era sf matches {n} run function {NS}:era/begin/{n}"
+          for n in range(2, len(ERAS) + 1)],
+    ])
+    for n in range(2, len(ERAS) + 1):
+        name = ERAS[n - 1]["name"]
+        lines = [
+            f'title @a subtitle {{"text":"The block grows into a new era","color":"gray"}}',
+            f'title @a title {{"text":"Era {n}: {name}","color":"gold"}}',
+            "execute as @a at @s run playsound minecraft:ui.toast.challenge_complete master @s",
+            f"execute in minecraft:overworld run particle minecraft:end_rod {TOP} 0.5 0.5 0.5 0.1 80",
+            f"advancement grant @a only {NS}:era/{n}",
+        ]
+        if n <= len(OPEN_ORDER):
+            lines.append(f"function {NS}:layer/open/{OPEN_ORDER[n - 1]}")
+        for (era, hx, hz, kind, blocks) in HELPERS:
+            if era == n and kind == "regrow":
+                lines.append(f"execute in minecraft:overworld run function {NS}:helper/grow/{era}")
+            elif era == n:
+                lines.append(f"execute in minecraft:overworld run setblock {X + hx} {Y} {Z + hz} "
+                             f"minecraft:{blocks[0]}")
+        if n == len(ERAS):
+            lines.append('tellraw @a {"text":"You finished TC\'s Skyfall. The block now gives '
+                         'a bit of each era.","color":"gold"}')
+        pack.function(f"era/begin/{n}", lines)
+
+    helpers = []
+    for (era, hx, hz, kind, blocks) in HELPERS:
+        x, z = X + hx, Z + hz
+        if kind == "regrow":
+            pack.function(f"helper/grow/{era}", chooser(
+                [(1, b) for b in blocks], lambda b: f"setblock {x} {Y} {z} minecraft:{b}"))
+            helpers.append(f"execute if score #era sf matches {era}.. if block {x} {Y} {z} "
+                           f"minecraft:air run function {NS}:helper/grow/{era}")
+        else:
+            helpers.append(f"execute if score #era sf matches {era}.. if block {x} {Y} {z} "
+                           f"minecraft:cauldron run setblock {x} {Y} {z} minecraft:{blocks[0]}")
+    pack.function("helper/tick", [line.replace("execute ", "execute in minecraft:overworld ", 1)
+                                  for line in helpers])
+
+
+def add_advancements(pack):
+    """An advancement for each era. Quests use them."""
+    pack.add(f"data/{NS}/advancement/era/1.json", {
+        "display": {"icon": {"id": "minecraft:grass_block"}, "title": "TC's Skyfall",
+                    "description": "Break the block.",
+                    "background": "minecraft:textures/block/sculk.png",
+                    "show_toast": False, "announce_to_chat": False},
+        "criteria": {"tick": {"trigger": "minecraft:tick"}}})
+    icons = {2: "raw_gold", 3: "stick", 4: "heart_of_the_sea", 5: "feather",
+             6: "magma_cream", 7: "breeze_rod", 8: "echo_shard", 9: "nether_star"}
+    for n in range(2, len(ERAS) + 1):
+        layer_id = OPEN_ORDER[n - 2]
+        pack.add(f"data/{NS}/advancement/era/{n}.json", {
+            "parent": f"{NS}:era/{n - 1}",
+            "display": {"icon": {"id": f"minecraft:{icons[n]}"},
+                        "title": f"Era {n}: {ERAS[n - 1]['name']}",
+                        "description": f"Feed the {KEYS[layer_id][1]} to the block.",
+                        "frame": "challenge" if n == len(ERAS) else "goal"},
+            "criteria": {"fed": {"trigger": "minecraft:impossible"}}})
+
+
+def add_info(pack):
+    """/trigger sf_info shows the era, the next key and where its vault is."""
+    lines = ["scoreboard players set @s sf_info 0"]
+    for era in range(1, len(ERAS) + 1):
+        text = f"Era {era}: {ERAS[era - 1]['name']}."
+        if era <= len(OPEN_ORDER):
+            layer_id = OPEN_ORDER[era - 1]
+            vx, vy, vz = vault_position(layer_id)
+            text += (f" Next key: the {KEYS[layer_id][1]}, in the vault of "
+                     f"{title_of(layer_id)} at x {vx}, y {vy}, z {vz}.")
+        else:
+            text += " All the layers are open."
+        lines.append(f'execute if score #era sf matches {era} run tellraw @s '
+                     f'{{"text":"{text}","color":"yellow"}}')
+    lines.append(f'execute if score #era sf matches 1 if score #open_hollows sf matches 0 '
+                 f'run tellraw @s {{"text":"The Hollows open after {FIRST_BREAKS} breaks. '
+                 f'Breaks now: ","color":"gray","extra":[{{"score":{{"name":"#breaks","objective":"sf"}}}}]}}')
+    pack.function("info", lines)
+
+
 def add_core(pack):
     pack.add("pack.mcmeta", {"pack": {
         "pack_format": PACK_FORMAT,
@@ -389,6 +624,10 @@ def add_core(pack):
     pack.function("load", [
         "scoreboard objectives add sf dummy",
         "scoreboard objectives add sf_y dummy",
+        "scoreboard objectives add sf_info trigger",
+        *[f"execute unless score #open_{layer[0]} sf matches 0.. run scoreboard players set #open_{layer[0]} sf 0"
+          for layer in LAYERS],
+        f"schedule function {NS}:second 20t",
         f"execute in minecraft:overworld run setworldspawn {SPAWN}",
         "gamerule spawnRadius 0",
         f"execute in minecraft:overworld run forceload add {X} {Z}",
@@ -407,10 +646,26 @@ def add_core(pack):
         f"execute in minecraft:overworld if loaded {X} {Y} {Z} "
         f"if block {X} {Y} {Z} minecraft:air run function {NS}:block/grow",
         f"execute as @a[gamemode=!spectator] at @s run function {NS}:move/check",
+        f"execute in minecraft:overworld positioned {TOP} as @e[type=item,distance=..1.5] "
+        f"run function {NS}:era/check",
+        f"function {NS}:helper/tick",
+        f"execute as @a[scores={{sf_info=1..}}] run function {NS}:info",
+    ])
+    pack.function("second", [
+        f"schedule function {NS}:second 20t",
+        "scoreboard players enable @a sf_info",
+        *[f"execute if score #era sf matches {n}.. run advancement grant "
+          f"@a[advancements={{{NS}:era/{n}=false}}] only {NS}:era/{n}"
+          for n in range(2, len(ERAS) + 1)],
+        f"execute if score #boss sf matches 1 run function {NS}:vault/boss_check",
+        f'tellraw @a[tag=!sf_seen] {{"text":"Welcome to TC\'s Skyfall. Break the block. '
+        f'Type /trigger sf_info to see the era and the next key.","color":"gold"}}',
+        "tag @a[tag=!sf_seen] add sf_seen",
     ])
 
 
 def build():
+    check_loot_tables()
     pack = Pack()
     add_core(pack)
     add_world(pack)
@@ -418,6 +673,10 @@ def build():
     add_layers(pack)
     add_moves(pack)
     add_openings(pack)
+    add_vaults(pack)
+    add_eras(pack)
+    add_advancements(pack)
+    add_info(pack)
     return pack.files
 
 

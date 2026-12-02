@@ -1,4 +1,5 @@
 """Helpers for build-pack.py: downloads and the output folder."""
+import functools
 import pathlib
 import urllib.request
 
@@ -23,8 +24,9 @@ def cached(url, name):
     return target.read_bytes()
 
 
-def vanilla_data(path):
-    """Return the file `path` (for example data/minecraft/...) of the vanilla server."""
+@functools.cache
+def vanilla_jar():
+    """Return the vanilla server jar (the jar inside the bundle) as a ZipFile."""
     import io
     import json
     import zipfile
@@ -32,5 +34,9 @@ def vanilla_data(path):
     url = next(v["url"] for v in manifest["versions"] if v["id"] == VANILLA)
     server = json.loads(get(url))["downloads"]["server"]["url"]
     bundle = zipfile.ZipFile(io.BytesIO(cached(server, f"server-{VANILLA}.jar")))
-    inner = zipfile.ZipFile(io.BytesIO(bundle.read(f"META-INF/versions/{VANILLA}/server-{VANILLA}.jar")))
-    return inner.read(path)
+    return zipfile.ZipFile(io.BytesIO(bundle.read(f"META-INF/versions/{VANILLA}/server-{VANILLA}.jar")))
+
+
+def vanilla_data(path):
+    """Return the file `path` (for example data/minecraft/...) of the vanilla server."""
+    return vanilla_jar().read(path)
