@@ -12,7 +12,7 @@ Fall off the island into the layers below, climb into the layers above,
 and bring back the key of each layer. Feed the key to the block, and the
 block grows into the next era.
 
-| 103 | 91 | 1 | 8 | 9 | 4 | 3 |
+| 104 | 146 | 1 | 8 | 9 | 4 | 3 |
 |:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | mods | quests | block | layers | eras | classes | shaders |
 
@@ -111,16 +111,20 @@ the era, the next key and the place of its vault.
 ## Quests
 
 Press U, or use the Odyssey Quests button in the inventory, to open the
-quest book. The questline has 91 quests in 4 chapters.
+quest book. The questline has 146 quests in 13 chapters. It tells the
+story of the fall: the world fell apart, and only the block stayed. Each
+layer holds a lost part of the world.
 
 | Chapter | What you do |
 |---|---|
-| Guide | 13 pages about the block, the layers, the keys, the helper blocks and the systems of the pack |
-| Dawn | Wood, a floor, stone tools, a farm, iron, a bed, and the first fall into the Hollows |
-| The Layers | A row for each layer: enter it, do its task, and feed its key. The last quest is era 9 |
+| Guide | 15 pages about the story, the block, the layers, the keys, the helper blocks, updates and the systems of the pack |
+| Dawn | Wood, a floor, the first night, stone tools, a farm, iron, a bed, and the first fall into the Hollows |
+| Island Life | The helper blocks, a storage network, a backpack, water and lava wells, a cobblestone generator, cooking, waystones and enchanting |
+| The Hollows, Canopy, Sunken Reach, Cloudsea, Ashfall, Stormreach, The Abyss, The Expanse | One chapter for each layer: go into it and read its part of the story, do its tasks, fight the guards of its vault, and feed its key to the block |
+| After the Fall | The Wither, a beacon, netherite gear and a hoard of diamond blocks |
 | Arms and Classes | Runes, spell binding, class traders, and a line for each class from the first weapon to netherite gear; dodge roll, Simply Swords and jewelry |
 
-`pack/quests.py` holds the questline. The quests of the eras use the
+`pack/quests.py` holds the questline. The quests of the keys use the
 advancements `skyfall:era/<number>` of the data pack, so all players see
 the progress of the shared block. `tools/check-quest-ids.py` checks that
 each item, mob, dimension and advancement in the questline exists in the
@@ -136,6 +140,7 @@ pack.
 | Paxi | Loads the Skyfall data pack in each world |
 | Sky Void Additions | Makes all vanilla items obtainable without terrain |
 | Odyssey Quests | The quest book with the questline |
+| Simple Modpack Update Checker | Tells you on the title screen when a new release is out |
 
 ### Optimization
 
@@ -237,6 +242,13 @@ the first start. Change them in Options, Controls.
   Simply Swords 1.70 cancels the FOV method of the game on each frame
   (Sweenus/SimplySwords#324). Zoomify then slows the mouse, but the view
   does not zoom.
+
+## Updates
+
+The pack has Simple Modpack Update Checker. The title screen tells a
+player to update when `version.toml` in this repository is not the
+release of the pack. The build stops if `version.toml` and `RELEASE` in
+`pack/build-pack.py` do not agree. Change them in the same commit.
 
 ## Build
 
