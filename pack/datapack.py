@@ -174,6 +174,7 @@ VAULTS = {
     "expanse": ("purpur_block", None, "chests/end_city_treasure"),
 }
 BOSS = "bosses_of_mass_destruction:obsidilith"
+BOSS_GONE = 5  # checks, one each second
 
 # The helper blocks. Each era from 2 adds one next to the block.
 # (era, x, z, kind, blocks). A "regrow" helper grows again like the block.
@@ -509,9 +510,13 @@ def add_vaults(pack):
             f"function {NS}:vault/build/{layer_id}",
         ])
     vx, vy, vz = vault_position("expanse")
+    # The entities of a chunk load a short time after the chunk. So the boss
+    # counts as dead only when it is missing for BOSS_GONE checks in a row.
+    near = f"execute in {dimension('expanse')} if loaded {vx} {vy} {vz} positioned {vx} {vy} {vz}"
     pack.function("vault/boss_check", [
-        f"execute in {dimension('expanse')} if loaded {vx} {vy} {vz} positioned {vx} {vy} {vz} "
-        f"unless entity @e[tag=sf_boss,distance=..256] run function {NS}:vault/boss_dead",
+        f"{near} if entity @e[tag=sf_boss,distance=..256] run scoreboard players set #boss_gone sf 0",
+        f"{near} unless entity @e[tag=sf_boss,distance=..256] run scoreboard players add #boss_gone sf 1",
+        f"execute if score #boss_gone sf matches {BOSS_GONE}.. run function {NS}:vault/boss_dead",
     ])
     pack.function("vault/boss_dead", [
         "scoreboard players set #boss sf 2",

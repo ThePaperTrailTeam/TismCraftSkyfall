@@ -218,7 +218,7 @@ def test(server):
     run(server, "kill @e[tag=sf_boss]", 3)
     keep_loaded(server, "expanse", vx, vz)
     passed(server, "the Void Star comes when the boss dies",
-           f"in skyfall:expanse if block {vx} {vy + 1} {vz} minecraft:chest", tries=5)
+           f"in skyfall:expanse if block {vx} {vy + 1} {vz} minecraft:chest", tries=10)
 
 
 def main():
