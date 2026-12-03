@@ -21,7 +21,7 @@ block grows into the next era.
 ![Java](https://img.shields.io/badge/java-21-e76f00?style=for-the-badge&logo=openjdk&logoColor=ffffff)
 ![Fabulously Optimized](https://img.shields.io/badge/base-fabulously_optimized_6.5.0-3c8de6?style=for-the-badge)
 [![Release](https://img.shields.io/github/v/release/ThePaperTrailTeam/TismCraftSkyfall?style=for-the-badge&label=release&color=16181c)](https://github.com/ThePaperTrailTeam/TismCraftSkyfall/releases/latest)
-[![All rights reserved](https://img.shields.io/badge/all_rights_reserved-3a3f47?style=for-the-badge)](LICENSE)
+[![CC BY-NC licence](https://img.shields.io/badge/cc_by--nc_licence-3a3f47?style=for-the-badge)](LICENSE)
 
 <p align="center">
   <a href="#overview"><b>Overview</b></a> |
